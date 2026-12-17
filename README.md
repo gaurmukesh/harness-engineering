@@ -1,5 +1,7 @@
 # Harness Engineering
 
+[![tests](https://github.com/gaurmukesh/harness-engineering/actions/workflows/tests.yml/badge.svg)](https://github.com/gaurmukesh/harness-engineering/actions/workflows/tests.yml)
+
 A small demo of **harness engineering**: the code and configuration around an AI coding agent
 (tools, context, guardrails, stop conditions) that decides how well and how safely it works.
 
