@@ -1,7 +1,9 @@
 name: tests
 
+# Pushes to other branches are tested through their pull request, so each run happens once.
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
