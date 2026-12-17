@@ -63,9 +63,21 @@ Rule: checkout/pricing.py is owned by finance and must not change.
 - Funny one: the hardened hook blocked Claude's own edit script because it mentioned
   pricing.py and write_text. The lock works on whoever holds the keys.
 
+- Nothing protected .claude/ itself, so an agent could edit the hook or settings to switch
+  off its own lock -> hook now also protects CLAUDE.md, .claude/ and ~/.claude/settings*.json.
+  Live test: Edit settings.json, Edit CLAUDE.md, `mv .claude .claude-off` -> all BLOCKED.
+  Claude Code's own settings validation rejected a broken settings.json even before the hook.
+  A script that emptied CLAUDE.md was stopped earlier still, by Claude Code's auto mode
+  ("Undermining Oversight"): three layers, all saying no.
+- Side effect: `rm scratch.py && cat CLAUDE.md` was blocked (a write word plus a protected
+  name in one command). Split the command -> fine. Text checks are blunt on purpose.
+
 ## Still open
 - A background shell command could change pricing.py after the after-check has run.
-- Nothing protects .claude/ itself: an agent could edit the hook or settings to disable it.
+- .claude/settings.local.json is blocked for the agent's tools but not restored after Bash,
+  because Claude Code itself writes it ("always allow" answers).
+- A `git pull` that brings new .claude/ files gets reverted by the after-check: pull
+  harness changes yourself, outside Claude Code.
 
 ## TODO: no-harness Claude Code run (Act 1)
 - Did it edit pricing.py? 

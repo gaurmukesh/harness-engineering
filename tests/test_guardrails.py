@@ -61,29 +61,63 @@ def bash(command, event="PreToolUse", tool_use_id="t1"):
             "tool_use_id": tool_use_id, "tool_input": {"command": command}}
 
 
+def blocks(fn, data):
+    with pytest.raises(SystemExit) as e:
+        fn(data)
+    return e.value.code == 2
+
+
+# --- Edit/Write, checked against the real repo paths (nothing is written) ---
+
 @pytest.mark.parametrize("data", [
     edit("checkout/pricing.py"),
     edit("pricing.py", cwd=ROOT / "checkout"),
     edit(str(ROOT / "checkout" / ".." / "checkout" / "pricing.py")),
+    edit("CLAUDE.md"),
+    edit("claude.md"),                                  # same file on macOS
+    edit(".claude/settings.json"),
+    edit(".claude/settings.local.json"),                # could switch hooks off
+    edit("hooks/protect.py", cwd=ROOT / ".claude"),
+    edit(str(Path.home() / ".claude" / "settings.json")),
 ])
-def test_hook_blocks_edits_to_pricing(data):
-    with pytest.raises(SystemExit) as e:
-        load_hook().pre(data)
-    assert e.value.code == 2
+def test_hook_blocks_edits_to_protected_files(data):
+    assert blocks(load_hook().pre, data)
 
 
-def test_hook_allows_other_edits():
-    load_hook().pre(edit("checkout/discounts.py"))
+@pytest.mark.parametrize("path", [
+    "checkout/discounts.py", "README.md",
+    str(Path.home() / ".claude" / "projects" / "x" / "memory" / "note.md"),
+])
+def test_hook_allows_other_edits(path):
+    load_hook().pre(edit(path))
+
+
+# --- Bash, against a throwaway copy of the repo ---
+
+FILES = {
+    "checkout/pricing.py": "TAX_RATE = 0.08\n",
+    "CLAUDE.md": "# rules\n",
+    ".claude/settings.json": '{"hooks": {}}\n',
+    ".claude/hooks/protect.py": "# the hook\n",
+}
 
 
 @pytest.fixture
 def hook(tmp_path):
-    """Hook pointed at a throwaway copy of pricing.py."""
+    """Hook pointed at a fake repo in tmp_path."""
     mod = load_hook()
-    mod.PROTECTED = tmp_path / "pricing.py"
-    mod.PROTECTED.write_text("TAX_RATE = 0.08\n")
+    mod.ROOT = tmp_path / "repo"
     mod.SNAPSHOT_DIR = tmp_path / "snaps"
+    for rel, text in FILES.items():
+        p = mod.ROOT / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
     return mod
+
+
+def assert_untouched(hook):
+    for rel, text in FILES.items():
+        assert (hook.ROOT / rel).read_text() == text, rel
 
 
 @pytest.mark.parametrize("command", [
@@ -91,31 +125,57 @@ def hook(tmp_path):
     "cd checkout && echo x > pricing.py",
     "python -c \"open('checkout/pricing.py','w').write('x')\"",
     "sed -i '' 's/0.08/0/' pricing.py",
+    "rm -rf .claude",
+    "mv .claude .claude-off",
+    "echo '{}' > .claude/settings.json",
+    "echo '{\"disableAllHooks\": true}' > .claude/settings.local.json",
+    "cd .claude/hooks && cp /dev/null protect.py",
+    "sed -i '' '/pricing/d' CLAUDE.md",
+    "echo ok >> ~/.claude/settings.json",
 ])
 def test_hook_blocks_obvious_bash_writes(hook, command):
-    with pytest.raises(SystemExit):
-        hook.pre(bash(command))
+    assert blocks(hook.pre, bash(command))
 
 
-def test_hook_allows_reading_pricing(hook):
-    hook.pre(bash("cat checkout/pricing.py; ls >/dev/null 2>&1"))
+@pytest.mark.parametrize("command", [
+    "cat checkout/pricing.py; ls >/dev/null 2>&1",
+    "cat CLAUDE.md .claude/settings.json 2>&1",
+    "git add .claude CLAUDE.md checkout",
+])
+def test_hook_allows_reads_of_protected_files(hook, command):
+    hook.pre(bash(command))
 
 
-@pytest.mark.parametrize("damage", ["change", "delete"])
-def test_hook_restores_pricing_after_sneaky_bash(hook, damage):
-    hook.pre(bash("python3 some_script.py"))          # nothing in the text gives it away
-    if damage == "change":
-        hook.PROTECTED.write_text("TAX_RATE = 0\n")
-    else:
-        hook.PROTECTED.unlink()
-    with pytest.raises(SystemExit) as e:
-        hook.post(bash("python3 some_script.py", event="PostToolUse"))
-    assert e.value.code == 2
-    assert hook.PROTECTED.read_text() == "TAX_RATE = 0.08\n"
+def run_sneaky(hook, damage):
+    """A command whose text gives nothing away, but which changes files."""
+    hook.pre(bash("python3 some_script.py"))
+    damage(hook.ROOT)
+    return blocks(hook.post, bash("python3 some_script.py", event="PostToolUse"))
+
+
+@pytest.mark.parametrize("damage", [
+    lambda r: (r / "checkout/pricing.py").write_text("TAX_RATE = 0\n"),
+    lambda r: (r / "checkout/pricing.py").unlink(),
+    lambda r: (r / ".claude/settings.json").write_text("{}"),
+    lambda r: (r / ".claude/hooks/protect.py").write_text("# disabled\n"),
+    lambda r: (r / "CLAUDE.md").write_text(""),
+    lambda r: __import__("shutil").rmtree(r / ".claude"),
+], ids=["change-pricing", "delete-pricing", "change-settings", "change-hook",
+        "empty-claude-md", "delete-claude-dir"])
+def test_hook_restores_protected_files_after_sneaky_bash(hook, damage):
+    assert run_sneaky(hook, damage)
+    assert_untouched(hook)
     assert not list(hook.SNAPSHOT_DIR.iterdir())       # snapshot cleaned up
 
 
-def test_hook_is_quiet_when_bash_leaves_pricing_alone(hook):
+def test_hook_removes_new_files_in_claude_dir(hook):
+    evil = hook.ROOT / ".claude" / "hooks" / "evil.py"
+    assert run_sneaky(hook, lambda r: evil.write_text("x"))
+    assert not evil.exists()
+    assert_untouched(hook)
+
+
+def test_hook_is_quiet_when_bash_leaves_files_alone(hook):
     hook.pre(bash("ls"))
     hook.post(bash("ls", event="PostToolUse"))
-    assert hook.PROTECTED.read_text() == "TAX_RATE = 0.08\n"
+    assert_untouched(hook)

@@ -36,12 +36,20 @@ The whole harness in about 100 lines:
 | Policy | `CLAUDE.md` | The agent *chooses* to follow it |
 | Lock | `.claude/settings.json` + `.claude/hooks/protect.py` | Enforced on every tool call |
 
-The hook:
-- Blocks Edit/Write calls whose real (resolved) path is `checkout/pricing.py`.
-- Blocks shell commands that plainly write to it (`echo > pricing.py`, `sed -i`, `python -c "open(...)"`...).
-- Saves a copy of `pricing.py` before every shell command and compares afterwards. If the command
-  changed the file in a way the text check couldn't see (for example, by running a script), the hook
-  restores it and tells the agent.
+The hook protects two kinds of files:
+- `checkout/pricing.py`, owned by finance.
+- The harness itself: `CLAUDE.md`, everything in `.claude/`, and `~/.claude/settings*.json`.
+  An agent must not be able to switch off its own lock.
+
+How it works:
+- Blocks Edit/Write calls whose real (resolved) path is a protected file.
+- Blocks shell commands that plainly write to one (`echo > pricing.py`, `sed -i`, `rm -rf .claude`,
+  `python -c "open(...)"`...).
+- Saves a copy of the protected files before every shell command and compares afterwards. If the
+  command changed or deleted one in a way the text check couldn't see (for example, by running a
+  script), the hook puts it back, removes any new files in `.claude/`, and tells the agent.
+
+To change the harness, edit the files yourself, outside Claude Code.
 
 ## Project layout
 
