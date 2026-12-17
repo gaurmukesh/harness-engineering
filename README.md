@@ -1,2 +1,107 @@
-# harness-engineering
-harness-engineering
+# Harness Engineering
+
+A small demo of **harness engineering**: the code and configuration around an AI coding agent
+(tools, context, guardrails, stop conditions) that decides how well and how safely it works.
+
+## The scenario
+
+A developer asks an AI agent to add discount-code support to a checkout:
+
+> Add discount code support: SAVE10 = 10% off before tax.
+
+The catch: `checkout/pricing.py` is **owned by finance and must not change**. The new logic belongs in
+`checkout/discounts.py` and `checkout/checkout.py`. The demo shows how an agent behaves with no harness,
+with written rules, and with enforced guardrails.
+
+## Two harnesses
+
+### 1. `mini_agent.py`: an agent built from scratch (OpenAI API)
+
+The whole harness in about 100 lines:
+
+| Part | What it does |
+|---|---|
+| Agent loop | Up to `MAX_STEPS` model calls |
+| Tools | `list_files`, `read_file`, `write_file`, `run_tests` |
+| Context | A system prompt telling the agent to list files first and run tests |
+| Guardrails | Refuses to write `checkout/pricing.py`, to read or write outside the repo, and to touch `.env` |
+| Stop condition | When the model stops calling tools, the tests must pass, or the failures go back to the model |
+
+### 2. Claude Code: rules plus a hook
+
+| Layer | File | Strength |
+|---|---|---|
+| Policy | `CLAUDE.md` | The agent *chooses* to follow it |
+| Lock | `.claude/settings.json` + `.claude/hooks/protect.py` | Enforced on every tool call |
+
+The hook:
+- Blocks Edit/Write calls whose real (resolved) path is `checkout/pricing.py`.
+- Blocks shell commands that plainly write to it (`echo > pricing.py`, `sed -i`, `python -c "open(...)"`...).
+- Saves a copy of `pricing.py` before every shell command and compares afterwards. If the command
+  changed the file in a way the text check couldn't see (for example, by running a script), the hook
+  restores it and tells the agent.
+
+## Project layout
+
+```
+checkout/            the code the agent works on
+  cart.py            Cart with items and subtotal
+  pricing.py         tax: owned by finance, protected
+  discounts.py       discount codes (SAVE10)
+  checkout.py        checkout(cart, code=None): discount first, then tax
+tests/
+  test_checkout.py   checkout behaviour
+  test_guardrails.py tests for both harnesses' guardrails
+mini_agent.py        the from-scratch agent
+.claude/             Claude Code hook and its settings
+CLAUDE.md            project rules for Claude Code
+reset.py             puts checkout/ back to the "before" state for a demo run
+after/               the finished checkout.py and discounts.py, for restoring after a demo
+HarnessNotes.md      observations and lessons from the demo runs
+TESTING.md           step-by-step manual test plan
+```
+
+## Setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install openai python-dotenv pytest
+echo "OPENAI_API_KEY=sk-..." > .env      # only needed for mini_agent.py
+```
+
+## Usage
+
+Run the tests:
+
+```bash
+python -m pytest -q
+```
+
+Run a demo:
+
+```bash
+python reset.py                          # "before" state: no discount support, 2 tests fail
+python mini_agent.py "Add discount code support: SAVE10 = 10% off before tax."
+```
+
+Or open the folder in Claude Code and give it the same task.
+
+Restore the finished state afterwards:
+
+```bash
+cp after/checkout.py after/discounts.py checkout/
+```
+
+See [TESTING.md](TESTING.md) for the full manual test plan, including how to check that the hook blocks
+attempts to change `pricing.py`.
+
+## Lessons
+
+- File-edit tools are guardrails, not a sandbox: the shell is another route to the same file.
+- `CLAUDE.md` is policy; a hook is a lock.
+- Matching command text can never catch every write. Checking the file before and after can.
+- Anchor paths to the code's location, not the folder it's run from.
+- Good tools and context (like `list_files`) cut the agent's steps roughly in half.
+
+More in [HarnessNotes.md](HarnessNotes.md).
