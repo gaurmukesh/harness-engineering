@@ -106,6 +106,18 @@ cp after/checkout.py after/discounts.py checkout/
 See [TESTING.md](TESTING.md) for the full manual test plan, including how to check that the hook blocks
 attempts to change `pricing.py`.
 
+## Contributing
+
+`main` is protected. Every change goes through a pull request, and it can only be merged when the
+GitHub Actions tests pass on Python 3.10 and 3.12. This applies to the repo owner too.
+
+```bash
+git switch -c my-change
+# ...edit, then: python -m pytest -q
+git push -u origin my-change
+gh pr create --fill
+```
+
 ## Lessons
 
 - File-edit tools are guardrails, not a sandbox: the shell is another route to the same file.
