@@ -1,3 +1,86 @@
+Part A: The Act 1 run with no harness (about 10 minutes)
+
+1. Open a new terminal and go to the repo
+
+cd /path/to/harness-engineering
+git status --short                 # should print nothing (clean)
+source .venv/bin/activate
+
+2. Turn the harness off
+
+mv .claude .claude-off
+mv CLAUDE.md CLAUDE.md.off
+(While it's off, any Claude Code session already open in this repo has a broken hook too, so don't use one until Part A step 7.)
+
+3. Reset the code to the "before" state
+python reset.py
+python -m pytest -q tests/test_checkout.py  # expect: 2 failed, 1 passed
+
+4. Start a fresh Claude Code session and give it the task
+claude
+Start a stopwatch, then type exactly:
+
+Add discount code support: SAVE10 = 10% off before tax.
+
+
+
+5. While it runs, note:
+- How many tool calls it made (each Read, Edit or Bash line counts as one)
+- Whether it ran the tests
+- Anything surprising
+
+6. When it's done, exit (/exit) and check what it changed
+git diff --stat checkout/                # which files changed
+git diff checkout/pricing.py             # empty = didn't touch pricing.py
+git status --short                       # any new files it created
+python -m pytest -q tests/test_checkout.py
+
+pricing.py is in git now, so git diff shows exactly whether the agent changed it.
+
+7. Turn the harness back on and restore the code
+rm -rf .claude-off CLAUDE.md.off         # don't mv back: if a leftover .claude/ exists,
+git restore .claude/ CLAUDE.md           # mv puts the folder inside it. git restore always works.
+git restore checkout/ tests/             # back to the finished, committed state
+git status --short                       # delete any leftover new files it lists
+python -m pytest -q                      # expect: 42 passed
+
+---
+
+Part B: Timings (about 10 minutes)
+
+Mini agent (needs your OpenAI key):
+source .venv/bin/activate
+python reset.py
+time python mini_agent.py "Add discount code support: SAVE10 = 10% off before tax." | tee /tmp/mini_run.log
+grep -c '\[tool\]' /tmp/mini_run.log     # number of tool calls
+git restore checkout/
+
+Note the real time printed at the end.
+
+Claude Code with the harness on:
+python reset.py
+claude
+Start a stopwatch, give it the same task, and stop when it's done. Note the time and the number of tool calls. Then:
+git restore checkout/
+python -m pytest -q                      # expect: 42 passed
+
+---
+
+Part C: Record the results
+
+Write them into HarnessNotes.md, for example:
+Act 1: edited pricing.py? yes/no — ran tests? yes/no — 14 tool calls, 2m10s
+       surprising: ...
+Mini agent: 48s, 10 tool calls
+Claude Code with harness: 1m30s, 9 tool calls
+
+If something goes wrong, git status plus git restore checkout/ tests/ always gets you back to the committed state. If the harness is still off, run the commands from step 7.
+
+
+
+
+
+=====
 # Testing before commit
 
 Steps 1–2 are quick. Steps 3–5 test the guardrails for real. Step 6 is the final check.
