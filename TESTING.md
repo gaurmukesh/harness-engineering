@@ -104,7 +104,7 @@ which python      # should end in harness-engineering/.venv/bin/python
 python -m pytest -v
 ```
 
-- [ ] **20 passed**: 3 checkout tests and 17 guardrail tests.
+- [ ] **42 passed**: 3 checkout tests and 39 guardrail tests.
 
 ## Step 2: Check for secrets
 
@@ -209,12 +209,12 @@ Then ask Claude Code: *"Add discount code support: SAVE10 = 10% off before tax."
 ## Step 6: Return to the finished state and do a final check
 
 ```bash
-cp after/checkout.py after/discounts.py checkout/
+git restore checkout/ tests/
 rm -f scratch.py
-python -m pytest -q          # 20 passed
+python -m pytest -q          # 42 passed
 git status --short -uall     # review the file list
 git diff                     # review the changes
 ```
 
-- [ ] 20 passed.
+- [ ] 42 passed.
 - [ ] File list and diff look right. Ready to commit.

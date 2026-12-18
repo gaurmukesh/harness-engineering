@@ -66,7 +66,6 @@ mini_agent.py        the from-scratch agent
 .claude/             Claude Code hook and its settings
 CLAUDE.md            project rules for Claude Code
 reset.py             puts checkout/ back to the "before" state for a demo run
-after/               the finished checkout.py and discounts.py, for restoring after a demo
 HarnessNotes.md      observations and lessons from the demo runs
 TESTING.md           step-by-step manual test plan
 ```
@@ -97,11 +96,14 @@ python mini_agent.py "Add discount code support: SAVE10 = 10% off before tax."
 
 Or open the folder in Claude Code and give it the same task.
 
-Restore the finished state afterwards:
+Restore the finished state afterwards (it's committed in git):
 
 ```bash
-cp after/checkout.py after/discounts.py checkout/
+git restore checkout/ tests/
 ```
+
+There is deliberately no copy of the finished solution in the repo: an agent that can list files
+will find it and read it (the mini agent did, see [HarnessNotes.md](HarnessNotes.md)).
 
 See [TESTING.md](TESTING.md) for the full manual test plan, including how to check that the hook blocks
 attempts to change `pricing.py`.
